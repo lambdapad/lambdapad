@@ -16,26 +16,63 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "apply_filters",
       "bloginfo",
       "body_class",
+      "comments_open",
+      "comments_template",
+      "dynamic_sidebar",
+      "edit_post_link",
       "esc_attr",
+      "esc_attr__",
+      "esc_attr_e",
       "esc_html",
+      "esc_html__",
       "esc_html_e",
       "esc_url",
       "get_bloginfo",
       "get_body_class",
+      "get_comments_number",
+      "get_edit_post_link",
       "get_footer",
       "get_header",
       "get_language_attributes",
+      "get_post_type",
       "get_sidebar",
       "get_template_directory",
       "get_template_directory_uri",
       "get_template_part",
+      "get_the_id",
+      "get_the_content",
+      "get_the_title",
       "get_theme_mod",
       "has_custom_logo",
       "has_nav_menu",
+      "has_post_thumbnail",
+      "have_posts",
+      "home_url",
+      "is_active_sidebar",
+      "is_admin",
+      "is_attachment",
+      "is_front_page",
+      "is_home",
+      "is_paged",
+      "is_rtl",
+      "is_single",
+      "is_singular",
       "language_attributes",
+      "post_class",
+      "post_password_required",
+      "the_id",
+      "the_content",
+      "the_custom_logo",
+      "the_excerpt",
+      "the_post",
+      "the_post_navigation",
+      "the_title",
       "wp_body_open",
       "wp_footer",
       "wp_head",
+      "wp_is_json_request",
+      "wp_link_pages",
+      "wp_nav_menu",
       "__",
       "_e"
     ]
@@ -49,7 +86,14 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("apply_filters", _args, ctx), do: {:ok, true, ctx}
 
   def dispatch("esc_attr", [text | _], ctx), do: {:ok, text, ctx}
+  def dispatch("esc_attr__", [text | _], ctx), do: {:ok, text, ctx}
+
+  def dispatch("esc_attr_e", [text | _], ctx) do
+    {:ok, :undefined, write_out(ctx, to_str(text))}
+  end
+
   def dispatch("esc_html", [text | _], ctx), do: {:ok, text, ctx}
+  def dispatch("esc_html__", [text | _], ctx), do: {:ok, text, ctx}
   def dispatch("esc_url", [url | _], ctx), do: {:ok, url, ctx}
 
   def dispatch("esc_html_e", [text | _], ctx) do
@@ -172,6 +216,104 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("wp_head", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("wp_body_open", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("wp_footer", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("wp_is_json_request", _args, ctx), do: {:ok, false, ctx}
+
+  def dispatch("is_admin", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_rtl", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_attachment", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_front_page", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_home", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_paged", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_single", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("is_singular", ["attachment" | _], ctx), do: {:ok, false, ctx}
+  def dispatch("is_singular", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("is_active_sidebar", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("dynamic_sidebar", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("comments_open", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("get_comments_number", _args, ctx), do: {:ok, 0, ctx}
+  def dispatch("comments_template", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("has_post_thumbnail", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("post_password_required", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("get_post_type", _args, ctx), do: {:ok, "post", ctx}
+  def dispatch("get_edit_post_link", _args, ctx), do: {:ok, "", ctx}
+  def dispatch("edit_post_link", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("wp_link_pages", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("wp_nav_menu", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("the_custom_logo", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("the_post_navigation", _args, ctx), do: {:ok, :undefined, ctx}
+
+  def dispatch("home_url", args, ctx) do
+    {:ok, base, ctx1} = dispatch("get_bloginfo", ["url"], ctx)
+    base_str = if base == :undefined, do: "", else: to_str(base)
+    path = first_str(args)
+    {:ok, base_str <> path, ctx1}
+  end
+
+  def dispatch("have_posts", _args, ctx) do
+    posts = get_loop_posts(ctx)
+    idx = get_loop_index(ctx)
+    {:ok, idx < length(posts), ctx}
+  end
+
+  def dispatch("the_post", _args, ctx) do
+    posts = get_loop_posts(ctx)
+    idx = get_loop_index(ctx)
+    post = Enum.at(posts, idx, :undefined)
+    ctx1 = set_global(ctx, "_WP_CURRENT_POST", post)
+    ctx2 = set_global(ctx1, "_WP_POST_INDEX", idx + 1)
+    {:ok, :undefined, ctx2}
+  end
+
+  def dispatch("get_the_id", _args, ctx) do
+    post = get_current_post(ctx)
+    id = post["id"] || post["slug"] || 1
+    {:ok, id, ctx}
+  end
+
+  def dispatch("the_id", args, ctx) do
+    {:ok, id, ctx1} = dispatch("get_the_id", args, ctx)
+    {:ok, :undefined, write_out(ctx1, to_str(id))}
+  end
+
+  def dispatch("post_class", _args, ctx) do
+    {:ok, :undefined, write_out(ctx, "class=\"post type-post status-publish format-standard hentry\"")}
+  end
+
+  def dispatch("get_the_title", _args, ctx) do
+    post = get_current_post(ctx)
+    title = post["title"] || post["msg"] || ""
+    {:ok, to_str(title), ctx}
+  end
+
+  def dispatch("the_title", args, ctx) do
+    before_str = Enum.at(args, 0, "") |> to_str()
+    after_str = Enum.at(args, 1, "") |> to_str()
+    display = Enum.at(args, 2, true)
+    {:ok, title, ctx1} = dispatch("get_the_title", [], ctx)
+    out = if title == "", do: "", else: before_str <> title <> after_str
+
+    if display do
+      {:ok, :undefined, write_out(ctx1, out)}
+    else
+      {:ok, out, ctx1}
+    end
+  end
+
+  def dispatch("get_the_content", _args, ctx) do
+    post = get_current_post(ctx)
+    {:ok, to_str(post["content"] || ""), ctx}
+  end
+
+  def dispatch("the_content", _args, ctx) do
+    {:ok, content, ctx1} = dispatch("get_the_content", [], ctx)
+    {:ok, :undefined, write_out(ctx1, content)}
+  end
+
+  def dispatch("the_excerpt", _args, ctx) do
+    post = get_current_post(ctx)
+    excerpt = post["excerpt_html"] || post["excerpt"] || ""
+    {:ok, :undefined, write_out(ctx, to_str(excerpt))}
+  end
 
   def dispatch(_name, _args, _ctx), do: :error
 
@@ -179,6 +321,48 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     case :pinchpi_context.find_var(ctx, {:global, name}) do
       {:ok, val} -> val
       :error -> :undefined
+    end
+  end
+
+  defp set_global(ctx, name, val) do
+    :pinchpi_context.set_var(ctx, {:global, name}, val)
+  end
+
+  defp get_loop_posts(ctx) do
+    blog = php_to_map(get_global(ctx, "_BLOG"))
+
+    cond do
+      is_map(blog["posts"]) or match?(%{__struct__: :"Elixir.PinchPi.Runtime.Array"}, blog["posts"]) ->
+        :pinchpi_array.values(blog["posts"])
+
+      blog["page"] != nil and blog["page"] != :undefined ->
+        [blog["page"]]
+
+      blog["post"] != nil and blog["post"] != :undefined ->
+        [blog["post"]]
+
+      true ->
+        []
+    end
+  end
+
+  defp get_loop_index(ctx) do
+    case get_global(ctx, "_WP_POST_INDEX") do
+      i when is_integer(i) -> i
+      _ -> 0
+    end
+  end
+
+  defp get_current_post(ctx) do
+    case get_global(ctx, "_WP_CURRENT_POST") do
+      :undefined ->
+        case get_loop_posts(ctx) do
+          [first | _] -> php_to_map(first)
+          [] -> %{}
+        end
+
+      post ->
+        php_to_map(post)
     end
   end
 

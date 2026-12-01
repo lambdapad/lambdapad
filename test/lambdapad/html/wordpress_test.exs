@@ -53,4 +53,46 @@ defmodule Lambdapad.Html.WordpressTest do
     assert html =~ "<div class=\"banner\">Hello, PinchPi!</div>"
     assert html =~ "</body></html>"
   end
+
+  @tag :tmp_dir
+  test "renders proplist vars/config and WordPress loop helpers", %{tmp_dir: dir} do
+    theme_dir = Path.join([dir, "templates", "looptheme"])
+    File.mkdir_p!(theme_dir)
+
+    File.write!(Path.join(theme_dir, "single.php"), """
+    <?php
+    if ( is_admin() || is_rtl() ) {
+      echo "SKIP";
+    }
+    while ( have_posts() ) :
+      the_post();
+    ?>
+    <article id="post-<?php the_ID(); ?>" <?php post_class(); ?>>
+      <?php the_title('<h1>', '</h1>'); ?>
+      <div class="content"><?php the_content(); ?></div>
+      <span><?php echo esc_html__('Next', 'looptheme'); ?></span>
+    </article>
+    <?php endwhile; ?>
+    """)
+
+    state = Wordpress.init("loop", "looptheme/single.php", dir)
+    config = [{"html_lang", "en"}, {"wordpress", [{"name", "Proplist Blog"}]}]
+
+    vars = [
+      {"page",
+       [
+         {"id", 42},
+         {"msg", "Hello Loop"},
+         {"content", "<p>Body text</p>"}
+       ]}
+    ]
+
+    html = Wordpress.render(vars, state, config)
+
+    refute html =~ "SKIP"
+    assert html =~ "<article id=\"post-42\""
+    assert html =~ "<h1>Hello Loop</h1>"
+    assert html =~ "<div class=\"content\"><p>Body text</p></div>"
+    assert html =~ "<span>Next</span>"
+  end
 end

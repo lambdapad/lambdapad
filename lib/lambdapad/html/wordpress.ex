@@ -84,15 +84,24 @@ defmodule Lambdapad.Html.Wordpress do
   end
 
   defp to_php(v) when is_list(v) do
-    if Keyword.keyword?(v) do
+    if proplist?(v) do
       Enum.reduce(v, :pinchpi_array.new(), fn {k, val}, acc ->
-        :pinchpi_array.put(acc, Atom.to_string(k), to_php(val))
+        :pinchpi_array.put(acc, to_php_key(k), to_php(val))
       end)
     else
       Enum.reduce(v, :pinchpi_array.new(), fn val, acc ->
         :pinchpi_array.append(acc, to_php(val))
       end)
     end
+  end
+
+  defp proplist?([]), do: false
+
+  defp proplist?(list) do
+    Enum.all?(list, fn
+      {k, _val} when is_atom(k) or is_binary(k) or is_integer(k) -> true
+      _ -> false
+    end)
   end
 
   defp to_php_key(k) when is_atom(k), do: Atom.to_string(k)
