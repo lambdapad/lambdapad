@@ -23,10 +23,13 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "esc_attr",
       "esc_attr__",
       "esc_attr_e",
+      "esc_attr_x",
       "esc_html",
       "esc_html__",
       "esc_html_e",
+      "esc_html_x",
       "esc_url",
+      "get_author_posts_url",
       "get_bloginfo",
       "get_body_class",
       "get_comments_number",
@@ -34,18 +37,25 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "get_footer",
       "get_header",
       "get_language_attributes",
+      "get_permalink",
+      "get_post_format",
       "get_post_type",
       "get_sidebar",
       "get_template_directory",
       "get_template_directory_uri",
       "get_template_part",
-      "get_the_id",
+      "get_the_author",
+      "get_the_author_meta",
       "get_the_content",
+      "get_the_date",
+      "get_the_id",
       "get_the_title",
       "get_theme_mod",
+      "has_category",
       "has_custom_logo",
       "has_nav_menu",
       "has_post_thumbnail",
+      "has_tag",
       "have_posts",
       "home_url",
       "is_active_sidebar",
@@ -57,9 +67,11 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "is_rtl",
       "is_single",
       "is_singular",
+      "is_sticky",
       "language_attributes",
       "post_class",
       "post_password_required",
+      "post_type_supports",
       "the_id",
       "the_content",
       "the_custom_logo",
@@ -74,7 +86,8 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "wp_link_pages",
       "wp_nav_menu",
       "__",
-      "_e"
+      "_e",
+      "_x"
     ]
   end
 
@@ -87,6 +100,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
 
   def dispatch("esc_attr", [text | _], ctx), do: {:ok, text, ctx}
   def dispatch("esc_attr__", [text | _], ctx), do: {:ok, text, ctx}
+  def dispatch("esc_attr_x", [text | _], ctx), do: {:ok, text, ctx}
 
   def dispatch("esc_attr_e", [text | _], ctx) do
     {:ok, :undefined, write_out(ctx, to_str(text))}
@@ -94,6 +108,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
 
   def dispatch("esc_html", [text | _], ctx), do: {:ok, text, ctx}
   def dispatch("esc_html__", [text | _], ctx), do: {:ok, text, ctx}
+  def dispatch("esc_html_x", [text | _], ctx), do: {:ok, text, ctx}
   def dispatch("esc_url", [url | _], ctx), do: {:ok, url, ctx}
 
   def dispatch("esc_html_e", [text | _], ctx) do
@@ -101,6 +116,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   end
 
   def dispatch("__", [text | _], ctx), do: {:ok, text, ctx}
+  def dispatch("_x", [text | _], ctx), do: {:ok, text, ctx}
 
   def dispatch("_e", [text | _], ctx) do
     {:ok, :undefined, write_out(ctx, to_str(text))}
@@ -213,7 +229,19 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     {:ok, arr, ctx}
   end
 
-  def dispatch("wp_head", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("wp_head", _args, ctx) do
+    {:ok, title, ctx1} = dispatch("get_the_title", [], ctx)
+    {:ok, blog_name, ctx2} = dispatch("get_bloginfo", ["name"], ctx1)
+    parts = Enum.reject([to_str(title), to_str(blog_name)], &(&1 == ""))
+
+    head_html =
+      case parts do
+        [] -> ""
+        _ -> "<title>#{Enum.join(parts, " - ")}</title>\n"
+      end
+
+    {:ok, :undefined, write_out(ctx2, head_html)}
+  end
   def dispatch("wp_body_open", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("wp_footer", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("wp_is_json_request", _args, ctx), do: {:ok, false, ctx}
@@ -233,8 +261,62 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("get_comments_number", _args, ctx), do: {:ok, 0, ctx}
   def dispatch("comments_template", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("has_post_thumbnail", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("has_category", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("has_tag", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_sticky", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("get_post_format", _args, ctx), do: {:ok, false, ctx}
   def dispatch("post_password_required", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("post_type_supports", [_type, feature | _], ctx) do
+    {:ok, feature in ["title", "editor", "author"], ctx}
+  end
+
+  def dispatch("post_type_supports", _args, ctx), do: {:ok, false, ctx}
   def dispatch("get_post_type", _args, ctx), do: {:ok, "post", ctx}
+  def dispatch("get_permalink", _args, ctx) do
+    post = get_current_post(ctx)
+    {:ok, to_str(post["uri"] || "/"), ctx}
+  end
+
+  def dispatch("get_the_date", args, ctx) do
+    post = get_current_post(ctx)
+    format = first_str(args)
+
+    date_str =
+      case post["date"] do
+        d when is_binary(d) and d != "" -> d
+        _ -> Date.utc_today() |> Date.to_iso8601()
+      end
+
+    formatted =
+      if format == "Y-m-d\\TH:i:sP" do
+        "#{date_str}T00:00:00+00:00"
+      else
+        date_str
+      end
+
+    {:ok, formatted, ctx}
+  end
+
+  def dispatch("get_the_author", _args, ctx) do
+    post = get_current_post(ctx)
+    config = php_to_map(get_global(ctx, "_CONFIG"))
+    blog = php_to_map(config["blog"])
+    author = post["author"] || blog["author"] || "Lambdapad"
+    {:ok, to_str(author), ctx}
+  end
+
+  def dispatch("get_the_author_meta", args, ctx) do
+    field = first_str(args)
+
+    case field do
+      "ID" -> {:ok, 1, ctx}
+      "description" -> {:ok, "", ctx}
+      "display_name" -> dispatch("get_the_author", [], ctx)
+      _ -> {:ok, "", ctx}
+    end
+  end
+
+  def dispatch("get_author_posts_url", _args, ctx), do: {:ok, "#", ctx}
   def dispatch("get_edit_post_link", _args, ctx), do: {:ok, "", ctx}
   def dispatch("edit_post_link", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("wp_link_pages", _args, ctx), do: {:ok, :undefined, ctx}
