@@ -42,12 +42,23 @@ defmodule Lambdapad.Html.Wordpress do
   def render(vars, %{template: filename, code: code}, config) do
     theme_dir = Path.dirname(filename)
     functions = get_path(filename, "functions.php")
+    copy_theme_assets(theme_dir, config)
+
+    theme_shim = """
+    <?php
+    if (!class_exists('WP_Theme')) {
+      class WP_Theme {
+        public function get($header) { return '1.0'; }
+      }
+    }
+    ?>
+    """
 
     entry_code =
       if File.regular?(functions) do
-        "<?php\ninclude #{inspect(functions)};\n?>\n" <> code
+        theme_shim <> "<?php\ninclude #{inspect(functions)};\n?>\n" <> code
       else
-        code
+        theme_shim <> code
       end
 
     opts = %{
@@ -107,4 +118,50 @@ defmodule Lambdapad.Html.Wordpress do
   defp to_php_key(k) when is_atom(k), do: Atom.to_string(k)
   defp to_php_key(k) when is_binary(k) or is_integer(k), do: k
   defp to_php_key(k), do: inspect(k)
+
+  @asset_extensions ~w(.css .js .map .png .jpg .jpeg .gif .svg .webp .ico .woff .woff2 .ttf .eot .otf)
+
+  defp copy_theme_assets(theme_dir, config) do
+    workdir = Application.get_env(:lambdapad, :workdir)
+    rel_out = config_output_dir(config)
+
+    if is_binary(workdir) do
+      output_dir = Path.join(workdir, rel_out || "site")
+
+      if File.dir?(output_dir) do
+        theme_dir
+        |> Path.join("**/*")
+        |> Path.wildcard()
+        |> Enum.each(fn src ->
+          rel = Path.relative_to(src, theme_dir)
+          hidden? = rel |> Path.split() |> Enum.any?(&String.starts_with?(&1, "."))
+          ext = src |> Path.extname() |> String.downcase()
+
+          if File.regular?(src) and not hidden? and ext in @asset_extensions do
+            dst = Path.join(output_dir, rel)
+            File.mkdir_p!(Path.dirname(dst))
+            File.cp!(src, dst)
+          end
+        end)
+      end
+    end
+  end
+
+  defp config_output_dir(config) when is_map(config) do
+    case Map.get(config, "blog") do
+      blog when is_map(blog) -> Map.get(blog, "output_dir", "site")
+      blog when is_list(blog) -> :proplists.get_value("output_dir", blog, "site")
+      _ -> "site"
+    end
+  end
+
+  defp config_output_dir(config) when is_list(config) do
+    case :proplists.get_value("blog", config, :undefined) do
+      blog when is_map(blog) -> Map.get(blog, "output_dir", "site")
+      blog when is_list(blog) -> :proplists.get_value("output_dir", blog, "site")
+      _ -> "site"
+    end
+  end
+
+  defp config_output_dir(_), do: "site"
 end

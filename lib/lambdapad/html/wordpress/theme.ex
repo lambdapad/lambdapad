@@ -18,6 +18,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "body_class",
       "comments_open",
       "comments_template",
+      "do_action",
       "dynamic_sidebar",
       "edit_post_link",
       "esc_attr",
@@ -37,6 +38,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "get_footer",
       "get_header",
       "get_language_attributes",
+      "get_option",
       "get_permalink",
       "get_post_format",
       "get_post_type",
@@ -79,12 +81,22 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "the_post",
       "the_post_navigation",
       "the_title",
+      "wp_add_inline_script",
+      "wp_add_inline_style",
       "wp_body_open",
+      "wp_enqueue_script",
+      "wp_enqueue_style",
       "wp_footer",
+      "wp_get_theme",
       "wp_head",
       "wp_is_json_request",
       "wp_link_pages",
+      "wp_localize_script",
       "wp_nav_menu",
+      "wp_register_script",
+      "wp_register_style",
+      "wp_script_add_data",
+      "wp_style_add_data",
       "__",
       "_e",
       "_x"
@@ -92,7 +104,36 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   end
 
   @impl true
+  def dispatch("add_action", [tag, callback | _], ctx) when is_binary(tag) and is_binary(callback) do
+    actions = get_global_map(ctx, "_WP_ACTIONS")
+    list = Map.get(actions, tag, []) ++ [callback]
+    {:ok, true, set_global(ctx, "_WP_ACTIONS", Map.put(actions, tag, list))}
+  end
+
   def dispatch("add_action", _args, ctx), do: {:ok, true, ctx}
+
+  def dispatch("do_action", [tag | _], ctx) when is_binary(tag) do
+    actions = get_global_map(ctx, "_WP_ACTIONS")
+    callbacks = Map.get(actions, tag, [])
+
+    ctx1 =
+      Enum.reduce(callbacks, ctx, fn cb, acc ->
+        node = %{__struct__: :"Elixir.PinchPi.AST.Call", name: cb, args: [], line: 0}
+
+        try do
+          {_res, next_ctx} = :pinchpi_eval.eval_expr(node, acc)
+          next_ctx
+        rescue
+          _ -> acc
+        catch
+          _, _ -> acc
+        end
+      end)
+
+    {:ok, :undefined, ctx1}
+  end
+
+  def dispatch("do_action", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("add_filter", _args, ctx), do: {:ok, true, ctx}
 
   def dispatch("apply_filters", [_tag, value | _], ctx), do: {:ok, value, ctx}
@@ -230,20 +271,137 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   end
 
   def dispatch("wp_head", _args, ctx) do
-    {:ok, title, ctx1} = dispatch("get_the_title", [], ctx)
+    {:ok, _, ctx0} = dispatch("do_action", ["wp_enqueue_scripts"], ctx)
+    {:ok, title, ctx1} = dispatch("get_the_title", [], ctx0)
     {:ok, blog_name, ctx2} = dispatch("get_bloginfo", ["name"], ctx1)
     parts = Enum.reject([to_str(title), to_str(blog_name)], &(&1 == ""))
 
-    head_html =
+    title_html =
       case parts do
         [] -> ""
         _ -> "<title>#{Enum.join(parts, " - ")}</title>\n"
       end
 
-    {:ok, :undefined, write_out(ctx2, head_html)}
+    styles = get_global_list(ctx2, "_WP_STYLES")
+
+    styles_html =
+      Enum.map_join(styles, "\n", fn {handle, src, media} ->
+        "<link rel=\"stylesheet\" id=\"#{handle}-css\" href=\"#{src}\" media=\"#{media}\" />"
+      end)
+
+    head_scripts =
+      ctx2
+      |> get_global_list("_WP_SCRIPTS")
+      |> Enum.reject(fn {_handle, _src, in_footer} -> in_footer end)
+      |> Enum.map_join("\n", fn {handle, src, _in_footer} ->
+        "<script id=\"#{handle}-js\" src=\"#{src}\"></script>"
+      end)
+
+    out =
+      [title_html, styles_html, head_scripts]
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join("\n")
+
+    out = if out == "", do: "", else: out <> "\n"
+    {:ok, :undefined, write_out(ctx2, out)}
   end
+
   def dispatch("wp_body_open", _args, ctx), do: {:ok, :undefined, ctx}
-  def dispatch("wp_footer", _args, ctx), do: {:ok, :undefined, ctx}
+
+  def dispatch("wp_footer", _args, ctx) do
+    footer_scripts =
+      ctx
+      |> get_global_list("_WP_SCRIPTS")
+      |> Enum.filter(fn {_handle, _src, in_footer} -> in_footer end)
+      |> Enum.map_join("\n", fn {handle, src, _in_footer} ->
+        "<script id=\"#{handle}-js\" src=\"#{src}\"></script>"
+      end)
+
+    out = if footer_scripts == "", do: "", else: footer_scripts <> "\n"
+    {:ok, :undefined, write_out(ctx, out)}
+  end
+
+  def dispatch("wp_enqueue_style", [handle | rest], ctx) when is_binary(handle) do
+    src = Enum.at(rest, 0, "")
+    media = Enum.at(rest, 3, "all") |> to_str()
+    media = if media == "", do: "all", else: media
+
+    ctx1 =
+      if is_binary(src) and src != "" do
+        styles = get_global_list(ctx, "_WP_STYLES")
+        entry = {handle, src, media}
+
+        if Enum.any?(styles, fn {h, _, _} -> h == handle end) do
+          ctx
+        else
+          set_global(ctx, "_WP_STYLES", styles ++ [entry])
+        end
+      else
+        ctx
+      end
+
+    {:ok, :undefined, ctx1}
+  end
+
+  def dispatch("wp_enqueue_style", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("wp_register_style", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("wp_style_add_data", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("wp_add_inline_style", _args, ctx), do: {:ok, true, ctx}
+
+  def dispatch("wp_enqueue_script", [handle | rest], ctx) when is_binary(handle) do
+    src = Enum.at(rest, 0, "")
+    footer_arg = Enum.at(rest, 3, false)
+
+    in_footer =
+      cond do
+        is_boolean(footer_arg) ->
+          footer_arg
+
+        is_map(footer_arg) ->
+          Map.get(php_to_map(footer_arg), "in_footer", false) == true
+
+        true ->
+          false
+      end
+
+    ctx1 =
+      if is_binary(src) and src != "" do
+        scripts = get_global_list(ctx, "_WP_SCRIPTS")
+        entry = {handle, src, in_footer}
+
+        if Enum.any?(scripts, fn {h, _, _} -> h == handle end) do
+          ctx
+        else
+          set_global(ctx, "_WP_SCRIPTS", scripts ++ [entry])
+        end
+      else
+        ctx
+      end
+
+    {:ok, :undefined, ctx1}
+  end
+
+  def dispatch("wp_enqueue_script", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("wp_register_script", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("wp_script_add_data", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("wp_localize_script", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("wp_add_inline_script", _args, ctx), do: {:ok, true, ctx}
+
+  def dispatch("wp_get_theme", _args, ctx) do
+    node = %{
+      __struct__: :"Elixir.PinchPi.AST.NewExpr",
+      class: "WP_Theme",
+      args: [],
+      line: 0
+    }
+
+    {obj, ctx1} = :pinchpi_eval.eval_expr(node, ctx)
+    {:ok, obj, ctx1}
+  end
+
+  def dispatch("get_option", [_opt | rest], ctx) do
+    {:ok, List.first(rest, false), ctx}
+  end
   def dispatch("wp_is_json_request", _args, ctx), do: {:ok, false, ctx}
 
   def dispatch("is_admin", _args, ctx), do: {:ok, false, ctx}
@@ -403,6 +561,20 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     case :pinchpi_context.find_var(ctx, {:global, name}) do
       {:ok, val} -> val
       :error -> :undefined
+    end
+  end
+
+  defp get_global_map(ctx, name) do
+    case get_global(ctx, name) do
+      m when is_map(m) -> m
+      _ -> %{}
+    end
+  end
+
+  defp get_global_list(ctx, name) do
+    case get_global(ctx, name) do
+      l when is_list(l) -> l
+      _ -> []
     end
   end
 
