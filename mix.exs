@@ -64,6 +64,7 @@ defmodule Lambdapad.MixProject do
       {:floki, "~> 0.30"},
       {:phoenix_html, "~> 4.1"},
       {:gettext, "~> 1.0"},
+      {:pinchpi, path: "../../Altenwald/pinchpi"},
 
       # included applications
       {:esbuild, "~> 0.9", runtime: false},
