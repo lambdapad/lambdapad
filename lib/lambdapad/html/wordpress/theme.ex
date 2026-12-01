@@ -17,7 +17,9 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "bloginfo",
       "body_class",
       "comments_open",
+      "comments_popup_link",
       "comments_template",
+      "current_user_can",
       "do_action",
       "dynamic_sidebar",
       "edit_post_link",
@@ -37,21 +39,28 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "get_edit_post_link",
       "get_footer",
       "get_header",
+      "get_header_image",
       "get_language_attributes",
+      "get_next_post",
       "get_option",
       "get_permalink",
       "get_post_format",
+      "get_post_meta",
       "get_post_type",
+      "get_previous_post",
+      "get_search_form",
       "get_sidebar",
       "get_template_directory",
       "get_template_directory_uri",
       "get_template_part",
       "get_the_author",
       "get_the_author_meta",
+      "get_the_category",
       "get_the_content",
       "get_the_date",
       "get_the_id",
       "get_the_title",
+      "get_theme_file_uri",
       "get_theme_mod",
       "has_category",
       "has_custom_logo",
@@ -65,8 +74,11 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "is_attachment",
       "is_front_page",
       "is_home",
+      "is_page",
+      "is_page_template",
       "is_paged",
       "is_rtl",
+      "is_search",
       "is_single",
       "is_singular",
       "is_sticky",
@@ -74,12 +86,18 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "post_class",
       "post_password_required",
       "post_type_supports",
+      "setup_postdata",
       "the_id",
+      "the_author_posts_link",
+      "the_category",
       "the_content",
       "the_custom_logo",
       "the_excerpt",
+      "the_permalink",
       "the_post",
       "the_post_navigation",
+      "the_tags",
+      "the_time",
       "the_title",
       "wp_add_inline_script",
       "wp_add_inline_style",
@@ -87,14 +105,17 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       "wp_enqueue_script",
       "wp_enqueue_style",
       "wp_footer",
+      "wp_get_attachment_image_url",
       "wp_get_theme",
       "wp_head",
       "wp_is_json_request",
       "wp_link_pages",
+      "wp_list_pages",
       "wp_localize_script",
       "wp_nav_menu",
       "wp_register_script",
       "wp_register_style",
+      "wp_reset_postdata",
       "wp_script_add_data",
       "wp_style_add_data",
       "__",
@@ -203,13 +224,17 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("get_template_part", [slug | rest], ctx) do
     template = get_global(ctx, "_TEMPLATE")
 
-    file =
+    path =
       case rest do
-        [name | _] when is_binary(name) and name != "" -> "#{slug}-#{name}.php"
-        _ -> "#{slug}.php"
+        [name | _] when is_binary(name) and name != "" ->
+          specific = Wordpress.get_path(template, "#{slug}-#{name}.php")
+          if File.regular?(specific), do: specific, else: Wordpress.get_path(template, "#{slug}.php")
+
+        _ ->
+          Wordpress.get_path(template, "#{slug}.php")
       end
 
-    include_php(ctx, Wordpress.get_path(template, file))
+    include_php(ctx, path)
   end
 
   def dispatch("has_custom_logo", _args, ctx), do: {:ok, false, ctx}
@@ -229,6 +254,10 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     {:ok, "", ctx}
   end
 
+  def dispatch("get_theme_file_uri", args, ctx) do
+    {:ok, first_str(args), ctx}
+  end
+
   def dispatch("bloginfo", args, ctx) do
     key = first_str(args)
     {:ok, val, ctx1} = dispatch("get_bloginfo", [key, "display"], ctx)
@@ -246,6 +275,9 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       case key do
         "" -> wordpress["name"] || blog["name"] || :undefined
         "name" -> wordpress["name"] || blog["name"] || :undefined
+        "title" -> wordpress["name"] || blog["name"] || :undefined
+        "description" -> wordpress["description"] || blog["description"] || :undefined
+        "html_type" -> wordpress["html_type"] || "text/html"
         "url" -> wordpress["home_url"] || blog["url"] || :undefined
         "wpurl" -> wordpress["site_url"] || blog["url"] || :undefined
         "charset" -> wordpress["charset"] || "UTF-8"
@@ -271,7 +303,8 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   end
 
   def dispatch("wp_head", _args, ctx) do
-    {:ok, _, ctx0} = dispatch("do_action", ["wp_enqueue_scripts"], ctx)
+    {:ok, _, ctx_s} = dispatch("do_action", ["wp_enqueue_scripts"], ctx)
+    {:ok, _, ctx0} = dispatch("do_action", ["wp_print_styles"], ctx_s)
     {:ok, title, ctx1} = dispatch("get_the_title", [], ctx0)
     {:ok, blog_name, ctx2} = dispatch("get_bloginfo", ["name"], ctx1)
     parts = Enum.reject([to_str(title), to_str(blog_name)], &(&1 == ""))
@@ -323,27 +356,60 @@ defmodule Lambdapad.Html.Wordpress.Theme do
 
   def dispatch("wp_enqueue_style", [handle | rest], ctx) when is_binary(handle) do
     src = Enum.at(rest, 0, "")
+    deps = Enum.at(rest, 1, [])
     media = Enum.at(rest, 3, "all") |> to_str()
     media = if media == "", do: "all", else: media
 
-    ctx1 =
-      if is_binary(src) and src != "" do
-        styles = get_global_list(ctx, "_WP_STYLES")
-        entry = {handle, src, media}
+    reg = get_global_map(ctx, "_WP_REG_STYLES")
 
-        if Enum.any?(styles, fn {h, _, _} -> h == handle end) do
-          ctx
-        else
-          set_global(ctx, "_WP_STYLES", styles ++ [entry])
-        end
+    ctx_deps =
+      if is_map(deps) do
+        deps
+        |> :pinchpi_array.values()
+        |> Enum.reduce(ctx, fn dep, acc ->
+          case Map.get(reg, dep) do
+            {dep_src, dep_media} -> enqueue_style_entry(acc, dep, dep_src, dep_media)
+            nil -> acc
+          end
+        end)
       else
         ctx
+      end
+
+    ctx1 =
+      cond do
+        is_binary(src) and src != "" ->
+          enqueue_style_entry(ctx_deps, handle, src, media)
+
+        Map.has_key?(reg, handle) ->
+          {reg_src, reg_media} = Map.get(reg, handle)
+          enqueue_style_entry(ctx_deps, handle, reg_src, reg_media)
+
+        true ->
+          ctx_deps
       end
 
     {:ok, :undefined, ctx1}
   end
 
   def dispatch("wp_enqueue_style", _args, ctx), do: {:ok, :undefined, ctx}
+
+  def dispatch("wp_register_style", [handle | rest], ctx) when is_binary(handle) do
+    src = Enum.at(rest, 0, "")
+    media = Enum.at(rest, 3, "all") |> to_str()
+    media = if media == "", do: "all", else: media
+
+    ctx1 =
+      if is_binary(src) and src != "" do
+        reg = get_global_map(ctx, "_WP_REG_STYLES")
+        set_global(ctx, "_WP_REG_STYLES", Map.put(reg, handle, {src, media}))
+      else
+        ctx
+      end
+
+    {:ok, true, ctx1}
+  end
+
   def dispatch("wp_register_style", _args, ctx), do: {:ok, true, ctx}
   def dispatch("wp_style_add_data", _args, ctx), do: {:ok, true, ctx}
   def dispatch("wp_add_inline_style", _args, ctx), do: {:ok, true, ctx}
@@ -401,6 +467,40 @@ defmodule Lambdapad.Html.Wordpress.Theme do
 
   def dispatch("get_option", [_opt | rest], ctx) do
     {:ok, List.first(rest, false), ctx}
+  end
+
+  def dispatch("setup_postdata", _args, ctx), do: {:ok, true, ctx}
+  def dispatch("wp_reset_postdata", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("get_the_category", _args, ctx), do: {:ok, :pinchpi_array.new(), ctx}
+  def dispatch("the_category", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("the_tags", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("get_previous_post", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("get_next_post", _args, ctx), do: {:ok, false, ctx}
+
+  def dispatch("get_header_image", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("get_search_form", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("get_post_meta", _args, ctx), do: {:ok, "", ctx}
+  def dispatch("wp_get_attachment_image_url", _args, ctx), do: {:ok, "", ctx}
+  def dispatch("wp_list_pages", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("comments_popup_link", _args, ctx), do: {:ok, :undefined, ctx}
+  def dispatch("current_user_can", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_page", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_page_template", _args, ctx), do: {:ok, false, ctx}
+  def dispatch("is_search", _args, ctx), do: {:ok, false, ctx}
+
+  def dispatch("the_permalink", args, ctx) do
+    {:ok, url, ctx1} = dispatch("get_permalink", args, ctx)
+    {:ok, :undefined, write_out(ctx1, to_str(url))}
+  end
+
+  def dispatch("the_time", args, ctx) do
+    {:ok, dt, ctx1} = dispatch("get_the_date", args, ctx)
+    {:ok, :undefined, write_out(ctx1, to_str(dt))}
+  end
+
+  def dispatch("the_author_posts_link", _args, ctx) do
+    {:ok, author, ctx1} = dispatch("get_the_author", [], ctx)
+    {:ok, :undefined, write_out(ctx1, "<a href=\"#\" rel=\"author\">#{to_str(author)}</a>")}
   end
   def dispatch("wp_is_json_request", _args, ctx), do: {:ok, false, ctx}
 
@@ -501,7 +601,19 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     post = Enum.at(posts, idx, :undefined)
     ctx1 = set_global(ctx, "_WP_CURRENT_POST", post)
     ctx2 = set_global(ctx1, "_WP_POST_INDEX", idx + 1)
-    {:ok, :undefined, ctx2}
+
+    ctx3 =
+      try do
+        node = %{__struct__: :"Elixir.PinchPi.AST.NewExpr", class: "WP_Post", args: [], line: 0}
+        {wp_post, c} = :pinchpi_eval.eval_expr(node, ctx2)
+        set_global(c, "post", wp_post)
+      rescue
+        _ -> ctx2
+      catch
+        _, _ -> ctx2
+      end
+
+    {:ok, :undefined, ctx3}
   end
 
   def dispatch("get_the_id", _args, ctx) do
@@ -561,6 +673,16 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     case :pinchpi_context.find_var(ctx, {:global, name}) do
       {:ok, val} -> val
       :error -> :undefined
+    end
+  end
+
+  defp enqueue_style_entry(ctx, handle, src, media) do
+    styles = get_global_list(ctx, "_WP_STYLES")
+
+    if Enum.any?(styles, fn {h, _, _} -> h == handle end) do
+      ctx
+    else
+      set_global(ctx, "_WP_STYLES", styles ++ [{handle, src, media}])
     end
   end
 

@@ -1,6 +1,11 @@
 [blog]
 url = "http://localhost:8080/"
 
+[wordpress]
+name = "Lambdapad Blog"
+description = "Static site powered by Lambdapad, PinchPi & Hemingway"
+html_lang = "en"
+
 [hello]
 msg = "Hello, from Erlang term file!"
 points = [

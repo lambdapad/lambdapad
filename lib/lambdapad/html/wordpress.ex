@@ -51,6 +51,14 @@ defmodule Lambdapad.Html.Wordpress do
         public function get($header) { return '1.0'; }
       }
     }
+    if (!class_exists('WP_Post')) {
+      class WP_Post {
+        public $ID = 1;
+        public $post_title = '';
+        public $post_content = '';
+        public $post_type = 'post';
+      }
+    }
     ?>
     """
 
