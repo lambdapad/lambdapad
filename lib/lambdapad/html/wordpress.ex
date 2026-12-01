@@ -66,6 +66,7 @@ defmodule Lambdapad.Html.Wordpress do
       include_paths: [Path.join(theme_dir, "**")],
       file: filename,
       cwd: theme_dir,
+      display_errors: :stderr,
       code_cache: :pinchpi.default_cache(),
       globals: %{
         "_BLOG" => to_php(vars),
