@@ -95,4 +95,27 @@ defmodule Lambdapad.Html.WordpressTest do
     assert html =~ "<div class=\"content\"><p>Body text</p></div>"
     assert html =~ "<span>Next</span>"
   end
+
+  @tag :tmp_dir
+  test "captures PHP warnings into console errors without leaking into HTML", %{tmp_dir: dir} do
+    theme_dir = Path.join([dir, "templates", "warntheme"])
+    File.mkdir_p!(theme_dir)
+
+    File.write!(Path.join(theme_dir, "single.php"), """
+    <?php
+    $a = [];
+    $x = $a[null];
+    echo "<p>Clean HTML</p>";
+    """)
+
+    state = Wordpress.init("warn", "warntheme/single.php", dir)
+
+    io_out =
+      ExUnit.CaptureIO.capture_io(fn ->
+        html = Wordpress.render(%{}, state, %{})
+        assert html == "<p>Clean HTML</p>"
+      end)
+
+    assert io_out =~ "Deprecated:"
+  end
 end

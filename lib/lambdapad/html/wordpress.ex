@@ -84,13 +84,30 @@ defmodule Lambdapad.Html.Wordpress do
       }
     }
 
-    case :pinchpi.eval(entry_code, opts) do
-      {:ok, html, _ret} ->
+    case :pinchpi.eval_io(entry_code, opts) do
+      {:ok, html, stderr, _ret} ->
+        report_stderr(stderr, filename)
         html
 
       {:error, reason} ->
         raise "WordPress template error in #{filename}: #{inspect(reason)}"
     end
+  end
+
+  defp report_stderr("", _filename), do: :ok
+
+  defp report_stderr(stderr, filename) when is_binary(stderr) do
+    stderr
+    |> String.split("\n", trim: true)
+    |> Enum.each(fn line ->
+      Lambdapad.Cli.print_error(line)
+    end)
+
+    if String.contains?(stderr, "Fatal error:") do
+      raise "WordPress template fatal error in #{filename}: #{String.trim(stderr)}"
+    end
+
+    :ok
   end
 
   defp to_php(nil), do: :undefined
