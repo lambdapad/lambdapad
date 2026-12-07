@@ -12,6 +12,24 @@ If you love this content and want we can generate more, you can support us:
 
 ## Getting Started
 
+### Homebrew (macOS / Linux)
+
+```
+brew install lambdapad/tap/lambdapad
+```
+
+### asdf
+
+Using the [asdf-lambdapad](https://github.com/joeljuca/asdf-lambdapad) plugin (requires Erlang/OTP and Elixir):
+
+```
+asdf plugin add lambdapad https://github.com/joeljuca/asdf-lambdapad.git
+asdf install lambdapad latest
+asdf set -u lambdapad latest
+```
+
+### Direct download & from source
+
 You need only to get the code, from source code you can:
 
 ```
@@ -24,7 +42,8 @@ Then you will have the `lpad` script ready. You can copy it to a place accessibl
 It is also possible to _install_ the script with
 
 ```
-mix escript.install
+MIX_ENV=prod mix deps.get
+MIX_ENV=prod mix escript.install
 ```
 
 When you are running `lpad`, this command searches for a `lambdapad.exs` file into the current directory. You can indicate where the file is located, even if you called it in another way:
