@@ -1,4 +1,8 @@
 defmodule Lambdapad.Html.Wordpress.Theme do
+  @moduledoc """
+  WordPress template helpers and PHP runtime shims exposed to PinchPi.
+  """
+
   @behaviour :pinchpi_extension
 
   alias Lambdapad.Html.Wordpress
@@ -234,6 +238,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("doing_filter", _args, ctx), do: {:ok, false, ctx}
   def dispatch("remove_action", _args, ctx), do: {:ok, true, ctx}
   def dispatch("remove_filter", _args, ctx), do: {:ok, true, ctx}
+
   def dispatch("add_filter", [tag, callback | rest], ctx) when is_binary(tag) do
     case normalize_callback(callback) do
       nil ->
@@ -347,7 +352,10 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       case rest do
         [name | _] when is_binary(name) and name != "" ->
           specific = Wordpress.get_path(template, "#{slug}-#{name}.php")
-          if File.regular?(specific), do: specific, else: Wordpress.get_path(template, "#{slug}.php")
+
+          if File.regular?(specific),
+            do: specific,
+            else: Wordpress.get_path(template, "#{slug}.php")
 
         _ ->
           Wordpress.get_path(template, "#{slug}.php")
@@ -594,24 +602,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("get_bloginfo", args, ctx) do
     key = first_str(args)
     config = php_to_map(get_global(ctx, "_CONFIG"))
-    wordpress = php_to_map(config["wordpress"])
-    blog = php_to_map(config["blog"])
-    lambdapad = php_to_map(config["lambdapad"])
-
-    val =
-      case key do
-        "" -> wordpress["name"] || blog["name"] || :undefined
-        "name" -> wordpress["name"] || blog["name"] || :undefined
-        "title" -> wordpress["name"] || blog["name"] || :undefined
-        "description" -> wordpress["description"] || blog["description"] || :undefined
-        "html_type" -> wordpress["html_type"] || "text/html"
-        "url" -> wordpress["home_url"] || blog["url"] || :undefined
-        "wpurl" -> wordpress["site_url"] || blog["url"] || :undefined
-        "charset" -> wordpress["charset"] || "UTF-8"
-        "version" -> lambdapad["vsn"]
-        other -> wordpress[other] || :undefined
-      end
-
+    val = resolve_bloginfo(key, config)
     {:ok, val, ctx}
   end
 
@@ -707,20 +698,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     media = if media == "", do: "all", else: media
 
     reg = get_global_map(ctx, "_WP_REG_STYLES")
-
-    ctx_deps =
-      if is_map(deps) do
-        deps
-        |> :pinchpi_array.values()
-        |> Enum.reduce(ctx, fn dep, acc ->
-          case Map.get(reg, dep) do
-            {dep_src, dep_media} -> enqueue_style_entry(acc, dep, dep_src, dep_media)
-            nil -> acc
-          end
-        end)
-      else
-        ctx
-      end
+    ctx_deps = enqueue_style_deps(ctx, deps, reg)
 
     ctx1 =
       cond do
@@ -758,6 +736,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
 
   def dispatch("wp_register_style", _args, ctx), do: {:ok, true, ctx}
   def dispatch("wp_style_add_data", _args, ctx), do: {:ok, true, ctx}
+
   def dispatch("wp_add_inline_style", [handle, data | _], ctx) when is_binary(handle) do
     css = to_str(data)
 
@@ -792,14 +771,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
 
     ctx1 =
       if is_binary(src) and src != "" do
-        scripts = get_global_list(ctx, "_WP_SCRIPTS")
-        entry = {handle, src, in_footer}
-
-        if Enum.any?(scripts, fn {h, _, _} -> h == handle end) do
-          ctx
-        else
-          set_global(ctx, "_WP_SCRIPTS", scripts ++ [entry])
-        end
+        enqueue_script_entry(ctx, handle, src, in_footer)
       else
         ctx
       end
@@ -811,6 +783,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("wp_register_script", _args, ctx), do: {:ok, true, ctx}
   def dispatch("wp_script_add_data", _args, ctx), do: {:ok, true, ctx}
   def dispatch("wp_localize_script", _args, ctx), do: {:ok, true, ctx}
+
   def dispatch("wp_add_inline_script", [handle, data | _], ctx) when is_binary(handle) do
     js = to_str(data)
 
@@ -882,6 +855,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     {:ok, author, ctx1} = dispatch("get_the_author", [], ctx)
     {:ok, :undefined, write_out(ctx1, "<a href=\"#\" rel=\"author\">#{to_str(author)}</a>")}
   end
+
   def dispatch("wp_is_json_request", _args, ctx), do: {:ok, false, ctx}
 
   def dispatch("is_admin", _args, ctx), do: {:ok, false, ctx}
@@ -893,6 +867,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("is_single", _args, ctx), do: {:ok, true, ctx}
   def dispatch("is_singular", ["attachment" | _], ctx), do: {:ok, false, ctx}
   def dispatch("is_singular", _args, ctx), do: {:ok, true, ctx}
+
   def dispatch("is_active_sidebar", [id | _], ctx) when is_binary(id) do
     sidebars = wp_config_section(ctx, "sidebars")
     {:ok, php_collection_present?(Map.get(sidebars, id)), ctx}
@@ -929,12 +904,14 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("is_sticky", _args, ctx), do: {:ok, false, ctx}
   def dispatch("get_post_format", _args, ctx), do: {:ok, false, ctx}
   def dispatch("post_password_required", _args, ctx), do: {:ok, false, ctx}
+
   def dispatch("post_type_supports", [_type, feature | _], ctx) do
     {:ok, feature in ["title", "editor", "author"], ctx}
   end
 
   def dispatch("post_type_supports", _args, ctx), do: {:ok, false, ctx}
   def dispatch("get_post_type", _args, ctx), do: {:ok, "post", ctx}
+
   def dispatch("get_permalink", _args, ctx) do
     post = get_current_post(ctx)
     {:ok, to_str(post["uri"] || "/"), ctx}
@@ -986,6 +963,7 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   def dispatch("get_edit_post_link", _args, ctx), do: {:ok, "", ctx}
   def dispatch("edit_post_link", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("wp_link_pages", _args, ctx), do: {:ok, :undefined, ctx}
+
   def dispatch("wp_nav_menu", args, ctx) do
     opts =
       case args do
@@ -993,59 +971,19 @@ defmodule Lambdapad.Html.Wordpress.Theme do
         _ -> %{}
       end
 
-    menus = wp_config_section(ctx, "menus")
-    location = to_str(Map.get(opts, "theme_location", ""))
-
-    items =
-      cond do
-        location != "" -> php_to_list(Map.get(menus, location))
-        map_size(menus) > 0 -> menus |> Map.values() |> List.first() |> php_to_list()
-        true -> []
-      end
+    items = nav_menu_items(ctx, to_str(Map.get(opts, "theme_location", "")))
 
     if items == [] do
       {:ok, :undefined, ctx}
     else
-      menu_class = to_str(Map.get(opts, "menu_class", "menu"))
-      menu_id = to_str(Map.get(opts, "menu_id", ""))
-      container = Map.get(opts, "container", "div")
-      container_class = to_str(Map.get(opts, "container_class", ""))
-      container_id = to_str(Map.get(opts, "container_id", ""))
-      echo? = Map.get(opts, "echo", true) != false
+      html = build_nav_menu_html(items, opts)
 
-      ul_id = if menu_id == "", do: "", else: ~s( id="#{menu_id}")
-      ul_cls = if menu_class == "", do: "", else: ~s( class="#{menu_class}")
-
-      lis =
-        Enum.map_join(items, "\n", fn item ->
-          m = php_to_map(item)
-          title = to_str(Map.get(m, "title", ""))
-          url = to_str(Map.get(m, "url", "#"))
-          ~s(<li class="menu-item"><a href="#{url}">#{title}</a></li>)
-        end)
-
-      ul = "<ul#{ul_id}#{ul_cls}>\n#{lis}\n</ul>"
-
-      html =
-        case container do
-          false ->
-            ul
-
-          "" ->
-            ul
-
-          tag when is_binary(tag) ->
-            c_id = if container_id == "", do: "", else: ~s( id="#{container_id}")
-            c_cls = if container_class == "", do: "", else: ~s( class="#{container_class}")
-            "<#{tag}#{c_id}#{c_cls}>#{ul}</#{tag}>"
-
-          _ ->
-            ul
-        end
-
-      if echo?, do: {:ok, :undefined, write_out(ctx, html)}, else: {:ok, html, ctx}
+      if Map.get(opts, "echo", true) != false,
+        do: {:ok, :undefined, write_out(ctx, html)},
+        else: {:ok, html, ctx}
     end
   end
+
   def dispatch("the_custom_logo", _args, ctx), do: {:ok, :undefined, ctx}
   def dispatch("the_post_navigation", _args, ctx), do: {:ok, :undefined, ctx}
 
@@ -1095,7 +1033,8 @@ defmodule Lambdapad.Html.Wordpress.Theme do
   end
 
   def dispatch("post_class", _args, ctx) do
-    {:ok, :undefined, write_out(ctx, "class=\"post type-post status-publish format-standard hentry\"")}
+    {:ok, :undefined,
+     write_out(ctx, "class=\"post type-post status-publish format-standard hentry\"")}
   end
 
   def dispatch("get_the_title", _args, ctx) do
@@ -1175,7 +1114,8 @@ defmodule Lambdapad.Html.Wordpress.Theme do
     blog = php_to_map(get_global(ctx, "_BLOG"))
 
     cond do
-      is_map(blog["posts"]) or match?(%{__struct__: :"Elixir.PinchPi.Runtime.Array"}, blog["posts"]) ->
+      is_map(blog["posts"]) or
+          match?(%{__struct__: :"Elixir.PinchPi.Runtime.Array"}, blog["posts"]) ->
         :pinchpi_array.values(blog["posts"])
 
       blog["page"] != nil and blog["page"] != :undefined ->
@@ -1423,4 +1363,88 @@ defmodule Lambdapad.Html.Wordpress.Theme do
       _, _ -> {fallback_val, ctx}
     end
   end
+
+  defp resolve_bloginfo(key, config) do
+    wordpress = php_to_map(config["wordpress"])
+    blog = php_to_map(config["blog"])
+    lambdapad = php_to_map(config["lambdapad"])
+    bloginfo_value(key, wordpress, blog, lambdapad)
+  end
+
+  defp bloginfo_value(k, wp, blog, _lp) when k in ["", "name", "title"],
+    do: wp["name"] || blog["name"] || :undefined
+
+  defp bloginfo_value("description", wp, blog, _lp),
+    do: wp["description"] || blog["description"] || :undefined
+
+  defp bloginfo_value("html_type", wp, _blog, _lp), do: wp["html_type"] || "text/html"
+  defp bloginfo_value("url", wp, blog, _lp), do: wp["home_url"] || blog["url"] || :undefined
+  defp bloginfo_value("wpurl", wp, blog, _lp), do: wp["site_url"] || blog["url"] || :undefined
+  defp bloginfo_value("charset", wp, _blog, _lp), do: wp["charset"] || "UTF-8"
+  defp bloginfo_value("version", _wp, _blog, lp), do: lp["vsn"]
+  defp bloginfo_value(other, wp, _blog, _lp), do: wp[other] || :undefined
+
+  defp enqueue_style_deps(ctx, deps, reg) when is_map(deps) do
+    deps
+    |> :pinchpi_array.values()
+    |> Enum.reduce(ctx, fn dep, acc ->
+      enqueue_registered_dep(acc, dep, Map.get(reg, dep))
+    end)
+  end
+
+  defp enqueue_style_deps(ctx, _deps, _reg), do: ctx
+
+  defp enqueue_registered_dep(ctx, dep, {dep_src, dep_media}) do
+    enqueue_style_entry(ctx, dep, dep_src, dep_media)
+  end
+
+  defp enqueue_registered_dep(ctx, _dep, nil), do: ctx
+
+  defp enqueue_script_entry(ctx, handle, src, in_footer) do
+    scripts = get_global_list(ctx, "_WP_SCRIPTS")
+
+    if Enum.any?(scripts, fn {h, _, _} -> h == handle end) do
+      ctx
+    else
+      set_global(ctx, "_WP_SCRIPTS", scripts ++ [{handle, src, in_footer}])
+    end
+  end
+
+  defp nav_menu_items(ctx, location) do
+    menus = wp_config_section(ctx, "menus")
+
+    cond do
+      location != "" -> php_to_list(Map.get(menus, location))
+      map_size(menus) > 0 -> menus |> Map.values() |> List.first() |> php_to_list()
+      true -> []
+    end
+  end
+
+  defp build_nav_menu_html(items, opts) do
+    menu_class = to_str(Map.get(opts, "menu_class", "menu"))
+    menu_id = to_str(Map.get(opts, "menu_id", ""))
+    ul_id = if menu_id == "", do: "", else: ~s( id="#{menu_id}")
+    ul_cls = if menu_class == "", do: "", else: ~s( class="#{menu_class}")
+
+    lis =
+      Enum.map_join(items, "\n", fn item ->
+        m = php_to_map(item)
+        title = to_str(Map.get(m, "title", ""))
+        url = to_str(Map.get(m, "url", "#"))
+        ~s(<li class="menu-item"><a href="#{url}">#{title}</a></li>)
+      end)
+
+    ul = "<ul#{ul_id}#{ul_cls}>\n#{lis}\n</ul>"
+    wrap_nav_menu(ul, Map.get(opts, "container", "div"), opts)
+  end
+
+  defp wrap_nav_menu(ul, tag, opts) when is_binary(tag) and tag != "" do
+    container_id = to_str(Map.get(opts, "container_id", ""))
+    container_class = to_str(Map.get(opts, "container_class", ""))
+    c_id = if container_id == "", do: "", else: ~s( id="#{container_id}")
+    c_cls = if container_class == "", do: "", else: ~s( class="#{container_class}")
+    "<#{tag}#{c_id}#{c_cls}>#{ul}</#{tag}>"
+  end
+
+  defp wrap_nav_menu(ul, _container, _opts), do: ul
 end

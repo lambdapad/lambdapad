@@ -7,6 +7,7 @@ defmodule Lambdapad.Html.Wordpress do
 
   @wp_version "6.0"
 
+  @doc false
   @impl Lambdapad.Html
   def init(type, name, template, workdir) when is_binary(name) and is_binary(template) do
     state = init(name, template, workdir)
@@ -19,10 +20,13 @@ defmodule Lambdapad.Html.Wordpress do
         end
       end
 
-    {:module, mod, _bin, _term} = Module.create(mod_name, ast, Macro.Env.location(__ENV__))
+    {:module, mod, _bin, _term} =
+      Module.create(mod_name, ast, file: __ENV__.file, line: __ENV__.line)
+
     mod
   end
 
+  @doc false
   def init(name, template, workdir) when is_binary(name) and is_binary(template) do
     filepath = Path.join([workdir, "templates", template])
 
@@ -33,12 +37,14 @@ defmodule Lambdapad.Html.Wordpress do
     }
   end
 
+  @doc false
   def get_path(filename, php_file) do
     filename
     |> Path.dirname()
     |> Path.join(php_file)
   end
 
+  @doc false
   def render(vars, %{template: filename, code: code}, config) do
     theme_dir = Path.dirname(filename)
     functions = get_path(filename, "functions.php")
@@ -175,26 +181,25 @@ defmodule Lambdapad.Html.Wordpress do
   defp copy_theme_assets(theme_dir, config) do
     workdir = Application.get_env(:lambdapad, :workdir)
     rel_out = config_output_dir(config)
+    output_dir = if is_binary(workdir), do: Path.join(workdir, rel_out || "site"), else: nil
 
-    if is_binary(workdir) do
-      output_dir = Path.join(workdir, rel_out || "site")
+    if is_binary(output_dir) and File.dir?(output_dir) do
+      theme_dir
+      |> Path.join("**/*")
+      |> Path.wildcard()
+      |> Enum.each(&copy_theme_asset_file(&1, theme_dir, output_dir))
+    end
+  end
 
-      if File.dir?(output_dir) do
-        theme_dir
-        |> Path.join("**/*")
-        |> Path.wildcard()
-        |> Enum.each(fn src ->
-          rel = Path.relative_to(src, theme_dir)
-          hidden? = rel |> Path.split() |> Enum.any?(&String.starts_with?(&1, "."))
-          ext = src |> Path.extname() |> String.downcase()
+  defp copy_theme_asset_file(src, theme_dir, output_dir) do
+    rel = Path.relative_to(src, theme_dir)
+    hidden? = rel |> Path.split() |> Enum.any?(&String.starts_with?(&1, "."))
+    ext = src |> Path.extname() |> String.downcase()
 
-          if File.regular?(src) and not hidden? and ext in @asset_extensions do
-            dst = Path.join(output_dir, rel)
-            File.mkdir_p!(Path.dirname(dst))
-            File.cp!(src, dst)
-          end
-        end)
-      end
+    if File.regular?(src) and not hidden? and ext in @asset_extensions do
+      dst = Path.join(output_dir, rel)
+      File.mkdir_p!(Path.dirname(dst))
+      File.cp!(src, dst)
     end
   end
 

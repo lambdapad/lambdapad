@@ -120,7 +120,9 @@ defmodule Lambdapad.Html.WordpressTest do
   end
 
   @tag :tmp_dir
-  test "reads options, theme_mods, menus, sidebars, and inline styles from config", %{tmp_dir: dir} do
+  test "reads options, theme_mods, menus, sidebars, and inline styles from config", %{
+    tmp_dir: dir
+  } do
     theme_dir = Path.join([dir, "templates", "cfgtheme"])
     File.mkdir_p!(theme_dir)
 
