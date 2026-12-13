@@ -6,7 +6,7 @@ defmodule Lambdapad.MixProject do
       name: "Lambdapad",
       description: "Static website generator",
       app: :lambdapad,
-      version: "0.13.0",
+      version: "0.14.0",
       elixir: "~> 1.14",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -64,6 +64,7 @@ defmodule Lambdapad.MixProject do
       {:floki, "~> 0.30"},
       {:phoenix_html, "~> 4.1"},
       {:gettext, "~> 1.0"},
+      {:pinchpi, "~> 0.1.0"},
 
       # included applications
       {:esbuild, "~> 0.9", runtime: false},
