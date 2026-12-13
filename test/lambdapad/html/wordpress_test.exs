@@ -118,4 +118,57 @@ defmodule Lambdapad.Html.WordpressTest do
 
     assert io_out =~ "Deprecated:"
   end
+
+  @tag :tmp_dir
+  test "reads options, theme_mods, menus, sidebars, and inline styles from config", %{tmp_dir: dir} do
+    theme_dir = Path.join([dir, "templates", "cfgtheme"])
+    File.mkdir_p!(theme_dir)
+
+    File.write!(Path.join(theme_dir, "single.php"), """
+    <?php
+    add_action('wp_enqueue_scripts', function() {});
+    wp_enqueue_style('main', '/style.css');
+    wp_add_inline_style('main', 'body { color: #111; }');
+    ?>
+    <!DOCTYPE html>
+    <html>
+    <head><?php wp_head(); ?></head>
+    <body>
+      <span id="opt"><?php echo get_option('custom_opt', 'fallback'); ?></span>
+      <span id="mod"><?php echo get_theme_mod('colorscheme', 'light'); ?></span>
+      <?php if (has_nav_menu('primary')) { wp_nav_menu(['theme_location' => 'primary']); } ?>
+      <?php if (is_active_sidebar('sidebar-1')) { dynamic_sidebar('sidebar-1'); } ?>
+    </body>
+    </html>
+    """)
+
+    state = Wordpress.init("cfg", "cfgtheme/single.php", dir)
+
+    config = %{
+      "wordpress" => %{
+        "options" => %{"custom_opt" => "from-toml"},
+        "theme_mods" => %{"colorscheme" => "dark"},
+        "menus" => %{
+          "primary" => [
+            %{"title" => "Home", "url" => "/"},
+            %{"title" => "Blog", "url" => "/blog/"}
+          ]
+        },
+        "sidebars" => %{
+          "sidebar-1" => [
+            %{"title" => "About", "html" => "<p>Sidebar text</p>"}
+          ]
+        }
+      }
+    }
+
+    html = Wordpress.render(%{}, state, config)
+
+    assert html =~ ~s(<style id="main-inline-css">\nbody { color: #111; }\n</style>)
+    assert html =~ ~s(<span id="opt">from-toml</span>)
+    assert html =~ ~s(<span id="mod">dark</span>)
+    assert html =~ ~s(<a href="/">Home</a>)
+    assert html =~ ~s(<a href="/blog/">Blog</a>)
+    assert html =~ ~s(<h2 class="widget-title">About</h2><p>Sidebar text</p>)
+  end
 end

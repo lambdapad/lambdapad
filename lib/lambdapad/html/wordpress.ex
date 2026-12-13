@@ -46,6 +46,12 @@ defmodule Lambdapad.Html.Wordpress do
 
     theme_shim = """
     <?php
+    if (!defined('ABSPATH')) {
+      define('ABSPATH', #{inspect(theme_dir <> "/")});
+    }
+    if (!defined('SCRIPT_DEBUG')) {
+      define('SCRIPT_DEBUG', false);
+    }
     if (!class_exists('WP_Theme')) {
       class WP_Theme {
         public function get($header) { return '1.0'; }
@@ -58,6 +64,24 @@ defmodule Lambdapad.Html.Wordpress do
         public $post_content = '';
         public $post_type = 'post';
       }
+    }
+    if (!class_exists('WP_REST_Controller')) {
+      class WP_REST_Controller {
+        protected $namespace = '';
+        protected $rest_base = '';
+        public function register_routes() {}
+      }
+    }
+    if (!class_exists('Walker')) {
+      class Walker {
+        public function walk($elements, $max_depth, ...$args) { return ''; }
+      }
+    }
+    if (!class_exists('Walker_Page')) {
+      class Walker_Page extends Walker {}
+    }
+    if (!class_exists('Walker_Nav_Menu')) {
+      class Walker_Nav_Menu extends Walker {}
     }
     ?>
     """
@@ -76,6 +100,7 @@ defmodule Lambdapad.Html.Wordpress do
       cwd: theme_dir,
       display_errors: :stderr,
       code_cache: :pinchpi.default_cache(),
+      timeout: 60_000,
       globals: %{
         "_BLOG" => to_php(vars),
         "_CONFIG" => to_php(config),
