@@ -7,7 +7,7 @@ group: Core Concepts
 [ED]: https://github.com/erlydtl/erlydtl
 [DT]: https://docs.djangoproject.com/en/3.1/topics/templates
 
-We have support for two different ways for creating templates: [ErlyDTL][ED] based on [Django Templates][DT] and [EEx][EEx] based on the Elixir library with the same name.
+We have support for two different ways for creating templates: [ErlyDTL][ED] based on [Django Templates][DT] and [EEx][EEx] based on the Elixir library with the same name. We also offer **experimental** support for classic [WordPress PHP themes](/docs/wordpress-themes) powered by PinchPi.
 
 Depending on the configuration you use, you could have different information available into the template. The configuration from `config.toml` is inserted as is into the template so, for example, the information into the section `blog` for `url` could be accessible using the following code for `erlydtl`:
 

@@ -3,8 +3,76 @@ url = "http://localhost:8080/"
 
 [wordpress]
 name = "Lambdapad Blog"
-description = "Static site powered by Lambdapad, PinchPi & Hemingway"
+description = "Static site powered by Lambdapad & PinchPi"
 html_lang = "en"
+
+[[wordpress.menus.primary]]
+title = "Home"
+url = "/"
+
+[[wordpress.menus.primary]]
+title = "Docs"
+url = "/docs/"
+
+[[wordpress.menus.primary]]
+title = "Blog"
+url = "/blog/"
+
+[[wordpress.menus.top]]
+title = "Home"
+url = "/"
+
+[[wordpress.menus.top]]
+title = "Docs"
+url = "/docs/"
+
+[[wordpress.menus.top]]
+title = "Blog"
+url = "/blog/"
+
+[[wordpress.sidebars.sidebar-1]]
+title = "About Lambdapad"
+html = "<p>Static website generator using Elixir or Erlang.</p>"
+
+[[wordpress.sidebars.sidebar-1]]
+title = "Recent Posts"
+html = "<ul><li><a href='/'>Hello from Markdown!</a></li></ul>"
+
+[[wordpress.sidebars.sidebar-2]]
+title = "Built with Lambdapad"
+html = "<p>Static site generator powered by Elixir, Erlang, and PinchPi.</p>"
+
+[[wordpress.sidebars.sidebar-3]]
+title = "Links"
+html = "<ul><li><a href='https://lambdapad.com'>lambdapad.com</a></li></ul>"
+
+[wordpress.theme_mods]
+colorscheme = "dark"
+page_layout = "two-column"
+
+[wordpress.options.generate_settings]
+container_width = "1100"
+nav_position_setting = "nav-below-header"
+navigation_background_color = "#0f172a"
+navigation_text_color = "#f8fafc"
+navigation_background_hover_color = "#1e293b"
+navigation_text_hover_color = "#38bdf8"
+header_background_color = "#ffffff"
+background_color = "#f1f5f9"
+content_background_color = "#ffffff"
+footer_background_color = "#0f172a"
+footer_text_color = "#cbd5e1"
+footer_link_color = "#38bdf8"
+content_top = "40"
+content_right = "40"
+content_bottom = "40"
+content_left = "40"
+header_top = "30"
+header_bottom = "30"
+header_left = "40"
+header_right = "40"
+menu_item = "20"
+menu_item_height = "54"
 
 [hello]
 msg = "Hello, from Erlang term file!"
